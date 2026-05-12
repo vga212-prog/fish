@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>סימולציית אקווריום Boids - אקווריום אינטראקטיבי</title>
+    <style>
+        :root {
+            --primary-bg: #0a192f;
+            --accent-color: #64ffda;
+            --panel-bg: rgba(255, 255, 255, 0.05);
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --text-color: #ccd6f6;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: var(--primary-bg);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: var(--text-color);
+        }
+
+        #canvas {
+            display: block;
+            background: radial-gradient(circle at center, #112240 0%, #0a192f 100%);
+        }
+
+        /* Control Panel Styles */
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 280px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            z-index: 100;
+            transition: transform 0.3s ease;
+        }
+
+        .controls:hover {
+            transform: translateY(-2px);
+        }
+
+        h1 {
+            font-size: 1.2rem;
+            margin: 0 0 15px 0;
+            color: var(--accent-color);
+            text-align: center;
+            letter-spacing: 1px;
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        .control-group label {
+            display: block;
+            font-size: 0.85rem;
+            margin-bottom: 5px;
+            opacity: 0.8;
+        }
+
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        input[type="range"] {
+            flex-grow: 1;
+            cursor: pointer;
+            accent-color: var(--accent-color);
+        }
+
+        .value-display {
+            font-size: 0.8rem;
+            min-width: 30px;
+            text-align: left;
+            font-family: monospace;
+        }
+
+        .btn-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        button {
+            background: transparent;
+            border: 1px solid var(--accent-color);
+            color: var(--accent-color);
+            padding: 8px 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            background: rgba(100, 255, 218, 0.1);
+            transform: scale(1.02);
+        }
+
+        .stats {
+            margin-top: 15px;
+            font-size: 0.75rem;
+            opacity: 0.6;
+            text-align: center;
+        }
+
+        /* Tooltip style */
+        .hint {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.9rem;
+            opacity: 0.5;
+            pointer-events: none;
+            text-align: center;
+        }
+
+        /* Overlay for interactive feedback */
+        #ripple-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+            z-index: 50;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="canvas"></canvas>
+    <canvas id="ripple-canvas"></canvas>
+
+    <div class="controls">
+        <h1>אקווריום Boids</h1>
+        
+        <div class="control-group">
+            <label>מהירות (Max Speed)</label>
+            <div class="slider-container">
+                <input type="range" id="maxSpeed" min="1" max="10" step="0.5" value="4">
+                <span class="value-display" id="maxSpeedVal">4</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>הפרדה (Separation)</label>
+            <div class="slider-container">
+                <input type="range" id="sepWeight" min="0" max="5" step="0.1" value="1.5">
+                <span class="value-display" id="sepWeightVal">1.5</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>יישור (Alignment)</label>
+            <div class="slider-container">
+                <input type="range" id="aliWeight" min="0" max="5" step="0.1" value="1.0">
+                <span class="value-display" id="aliWeightVal">1.0</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>לכידות (Cohesion)</label>
+            <div class="slider-container">
+                <input type="range" id="cohWeight" min="0" max="5" step="0.1" value="1.0">
+                <span class="value-display" id="cohWeightVal">1.0</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>טווח ראייה (Perception)</label>
+            <div class="slider-container">
+                <input type="range" id="perception" min="20" max="200" step="5" value="50">
+                <span class="value-display" id="perceptionVal">50</span>
+            </div>
+        </div>
+
+        <div class="btn-group">
+            <button id="addFish">הוסף 10 דגים</button>
+            <button id="reset">איפוס</button>
+        </div>
+
+        <div class="stats">
+            מספר דגים: <span id="fishCount">0</span>
+        </div>
+    </div>
+
+    <div class="hint">לחץ על המסך כדי להוסיף דגים</div>
+
+    <script>
+        /**
+         * Vector Utility Class
+         */
+        class Vector {
+            constructor(x, y) {
+                this.x = x || 0;
+                this.y = y || 0;
+            }
+
+            add(v) {
+                this.x += v.x;
+                this.y += v.y;
+                return this;
+            }
+
+            sub(v) {
+                this.x -= v.x;
+                this.y -= v.y;
+                return this;
+            }
+
+            mult(n) {
+                this.x *= n;
+                this.y *= n;
+                return this;
+            }
+
+            div(n) {
+                this.x /= n;
+                this.y /= n;
+                return this;
+            }
+
+            mag() {
+                return Math.sqrt(this.x * this.x + this.y * this.y);
+            }
+
+            normalize() {
+                const m = this.mag();
+                if (m > 0) this.div(m);
+                return this;
+            }
+
+            limit(max) {
+                if (this.mag() > max) {
+                    this.normalize();
+                    this.mult(max);
+                }
+                return this;
+            }
+
+            setMag(n) {
+                this.normalize();
+                this.mult(n);
+                return this;
+            }
+
+            static dist(v1, v2) {
+                return Math.sqrt((v1.x - v2.x)**2 + (v1.y - v2.y)**2);
+            }
+
+            static sub(v1, v2) {
+                return new Vector(v1.x - v2.x, v1.y - v2.y);
+            }
+        }
+
+        /**
+         * Boid Class
+         */
+        class Boid {
+            constructor() {
+                this.position = new Vector(Math.random() * canvas.width, Math.random() * canvas.height);
+                this.velocity = new Vector(Math.random() * 2 - 1, Math.random() * 2 - 1);
+                this.velocity.setMag(Math.random() * 2 + 2);
+                this.acceleration = new Vector();
+                this.maxForce = 0.2;
+                this.color = this.getRandomFishColor();
+                this.size = Math.random() * 4 + 4;
+            }
+
+            getRandomFishColor() {
+                const colors = [
+                    '#ff9e00', // Goldfish
+                    '#ff5400', // Orange
+                    '#ff0054', // Neon Pink
+                    '#9ef01a', // Lime
+                    '#00b4d8', // Cyan
+                    '#ffb7ff'  // Soft Purple
+                ];
+                return colors[Math.floor(Math.random() * colors.length)];
+            }
+
+            edges() {
+                const margin = 20;
+                if (this.position.x > canvas.width + margin) this.position.x = -margin;
+                else if (this.position.x < -margin) this.position.x = canvas.width + margin;
+                if (this.position.y > canvas.height + margin) this.position.y = -margin;
+                else if (this.position.y < -margin) this.position.y = canvas.height + margin;
+            }
+
+            align(boids) {
+                let perceptionRadius = configs.perception;
+                let steering = new Vector();
+                let total = 0;
+                for (let other of boids) {
+                    let d = Vector.dist(this.position, other.position);
+                    if (other !== this && d < perceptionRadius) {
+                        steering.add(other.velocity);
+                        total++;
+                    }
+                }
+                if (total > 0) {
+                    steering.div(total);
+                    steering.setMag(configs.maxSpeed);
+                    steering.sub(this.velocity);
+                    steering.limit(this.maxForce);
+                }
+                return steering;
+            }
+
+            cohesion(boids) {
+                let perceptionRadius = configs.perception;
+                let steering = new Vector();
+                let total = 0;
+                for (let other of boids) {
+                    let d = Vector.dist(this.position, other.position);
+                    if (other !== this && d < perceptionRadius) {
+                        steering.add(other.position);
+                        total++;
+                    }
+                }
+                if (total > 0) {
+                    steering.div(total);
+                    steering.sub(this.position);
+                    steering.setMag(configs.maxSpeed);
+                    steering.sub(this.velocity);
+                    steering.limit(this.maxForce);
+                }
+                return steering;
+            }
+
+            separation(boids) {
+                let perceptionRadius = configs.perception * 0.6; // Smaller radius for separation
+                let steering = new Vector();
+                let total = 0;
+                for (let other of boids) {
+                    let d = Vector.dist(this.position, other.position);
+                    if (other !== this && d < perceptionRadius) {
+                        let diff = Vector.sub(this.position, other.position);
+                        diff.div(d * d); // Weight by distance
+                        steering.add(diff);
+                        total++;
+                    }
+                }
+                if (total > 0) {
+                    steering.div(total);
+                    steering.setMag(configs.maxSpeed);
+                    steering.sub(this.velocity);
+                    steering.limit(this.maxForce);
+                }
+                return steering;
+            }
+
+            flock(boids) {
+                let alignment = this.align(boids);
+                let cohesion = this.cohesion(boids);
+                let separation = this.separation(boids);
+
+                alignment.mult(configs.aliWeight);
+                cohesion.mult(configs.cohWeight);
+                separation.mult(configs.sepWeight);
+
+                this.acceleration.add(alignment);
+                this.acceleration.add(cohesion);
+                this.acceleration.add(separation);
+            }
+
+            update() {
+                this.position.add(this.velocity);
+                this.velocity.add(this.acceleration);
+                this.velocity.limit(configs.maxSpeed);
+                this.acceleration.mult(0);
+            }
+
+            show(ctx) {
+                const angle = Math.atan2(this.velocity.y, this.velocity.x);
+                
+                ctx.save();
+                ctx.translate(this.position.x, this.position.y);
+                ctx.rotate(angle);
+
+                // Glow effect
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = this.color;
+
+                // Body
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.moveTo(this.size * 2, 0);
+                ctx.lineTo(-this.size, this.size * 0.8);
+                ctx.lineTo(-this.size, -this.size * 0.8);
+                ctx.closePath();
+                ctx.fill();
+
+                // Tail (Moving slightly based on speed/time)
+                const tailWiggle = Math.sin(Date.now() * 0.01 + this.position.x) * 0.2;
+                ctx.beginPath();
+                ctx.moveTo(-this.size, 0);
+                ctx.lineTo(-this.size * 1.8, this.size * 0.6 + tailWiggle);
+                ctx.lineTo(-this.size * 1.8, -this.size * 0.6 - tailWiggle);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        /**
+         * Simulation Setup
+         */
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const rippleCanvas = document.getElementById('ripple-canvas');
+        const rippleCtx = rippleCanvas.getContext('2d');
+
+        let boids = [];
+        const configs = {
+            maxSpeed: 4,
+            sepWeight: 1.5,
+            aliWeight: 1.0,
+            cohWeight: 1.0,
+            perception: 50
+        };
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            rippleCanvas.width = window.innerWidth;
+            rippleCanvas.height = window.innerHeight;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Initialize with some fish
+        for (let i = 0; i < 60; i++) {
+            boids.push(new Boid());
+        }
+
+        /**
+         * Interactive Ripples / Bubbles
+         */
+        let ripples = [];
+        function createRipple(x, y) {
+            ripples.push({ x, y, r: 0, opacity: 0.5 });
+            // Add fish at click location
+            for(let i=0; i<5; i++) {
+                const b = new Boid();
+                b.position = new Vector(x + (Math.random() - 0.5) * 50, y + (Math.random() - 0.5) * 50);
+                boids.push(b);
+            }
+            updateStats();
+        }
+
+        window.addEventListener('mousedown', (e) => {
+            if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') {
+                createRipple(e.clientX, e.clientY);
+            }
+        });
+
+        /**
+         * Animation Loop
+         */
+        function animate() {
+            // Background
+            ctx.fillStyle = 'rgba(10, 25, 47, 0.2)'; // Motion blur effect
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Ripples
+            rippleCtx.clearRect(0, 0, rippleCanvas.width, rippleCanvas.height);
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                const r = ripples[i];
+                rippleCtx.beginPath();
+                rippleCtx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+                rippleCtx.strokeStyle = `rgba(100, 255, 218, ${r.opacity})`;
+                rippleCtx.lineWidth = 2;
+                rippleCtx.stroke();
+                r.r += 4;
+                r.opacity -= 0.01;
+                if (r.opacity <= 0) ripples.splice(i, 1);
+            }
+
+            // Update and Show Boids
+            for (let boid of boids) {
+                boid.edges();
+                boid.flock(boids);
+                boid.update();
+                boid.show(ctx);
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        /**
+         * Controls & UI
+         */
+        const sliders = ['maxSpeed', 'sepWeight', 'aliWeight', 'cohWeight', 'perception'];
+        sliders.forEach(id => {
+            const el = document.getElementById(id);
+            const val = document.getElementById(id + 'Val');
+            el.addEventListener('input', () => {
+                configs[id] = parseFloat(el.value);
+                val.textContent = el.value;
+            });
+        });
+
+        document.getElementById('addFish').addEventListener('click', () => {
+            for (let i = 0; i < 10; i++) boids.push(new Boid());
+            updateStats();
+        });
+
+        document.getElementById('reset').addEventListener('click', () => {
+            boids = [];
+            for (let i = 0; i < 50; i++) boids.push(new Boid());
+            updateStats();
+        });
+
+        function updateStats() {
+            document.getElementById('fishCount').textContent = boids.length;
+        }
+
+        updateStats();
+        animate();
+    </script>
+</body>
+</html>
